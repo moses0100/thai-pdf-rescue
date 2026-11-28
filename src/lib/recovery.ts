@@ -56,20 +56,32 @@ const thaiPua: Record<number, number> = {
   0xf71a: 0x0e3a,
 };
 
+const COMBINING_THAI_PREFIX =
+  /^[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e\uf701-\uf70e\uf710-\uf71a]/u;
+
 export function repairThai(raw: string) {
   let repaired = 0;
   // PUA is also used for symbols. Repair only when the page supplies Thai context.
   const thaiContext = /[\u0e01-\u0e5b]/u.test(raw);
-  const text = Array.from(raw, (char) => {
+  const mapped = Array.from(raw, (char) => {
     const point = char.codePointAt(0)!;
     if (thaiContext && thaiPua[point]) {
       repaired++;
       return String.fromCodePoint(thaiPua[point]);
     }
     return char;
-  })
-    .join("")
-    .normalize("NFC");
+  }).join("");
+  const normalized = thaiContext
+    ? mapped
+        // Canonicalize tone/thanthakhat emitted before dependent vowels, then recompose Sara Am.
+        .replace(/([\u0e48-\u0e4c])([\u0e31\u0e34-\u0e3a])/gu, "$2$1")
+        .replace(
+          /\u0e4d([\u0e48-\u0e4b])?\u0e32|([\u0e48-\u0e4b])\u0e4d\u0e32/gu,
+          (_match, after?: string, before?: string) =>
+            `${after ?? before ?? ""}\u0e33`,
+        )
+    : mapped;
+  const text = normalized.normalize("NFC");
   const unknown = (text.match(/[\ue000-\uf8ff\ufffd]/gu) ?? []).length;
   return { text, repaired, unknown };
 }
@@ -78,21 +90,27 @@ export function repairThai(raw: string) {
  * Sorting glyphs by x can scramble zero-width Thai vowels and tone marks. */
 export function joinText(items: TextItem[]): string {
   let output = "";
-  let previous: TextItem | null = null;
+  let previousY: number | null = null;
+  let rightEdge = 0;
   for (const item of items) {
     if (!item.str && !item.hasEOL) continue;
-    if (previous && item.str && !output.endsWith("\n")) {
-      const previousY = previous.transform[5],
-        y = item.transform[5];
-      const size = Math.max(1, Math.abs(item.transform[3]), item.height);
-      if (Math.abs(y - previousY) > size * 0.6) output += "\n";
-      else {
-        const gap =
-          item.transform[4] - (previous.transform[4] + previous.width);
-        const combiningMark =
-          /^[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e\uf701-\uf70e\uf710-\uf71a]/u.test(
-            item.str,
-          );
+    const x = item.transform[4] ?? 0;
+    const y = item.transform[5] ?? 0;
+    const itemRight = x + item.width;
+    const combiningMark = item.str
+      ? COMBINING_THAI_PREFIX.test(item.str)
+      : false;
+    if (previousY !== null && item.str && !output.endsWith("\n")) {
+      const size = Math.max(
+        1,
+        Math.hypot(item.transform[2] ?? 0, item.transform[3] ?? 0),
+        item.height,
+      );
+      if (Math.abs(y - previousY) > size * 0.6) {
+        output += "\n";
+        rightEdge = itemRight;
+      } else {
+        const gap = x - rightEdge;
         if (
           gap > size * 0.18 &&
           !combiningMark &&
@@ -100,11 +118,17 @@ export function joinText(items: TextItem[]): string {
           !/^\s/u.test(item.str)
         )
           output += " ";
+        // Zero-width Thai combining marks sit inside the base glyph box and must not pull rightEdge backward.
+        rightEdge = combiningMark
+          ? Math.max(rightEdge, itemRight)
+          : itemRight;
       }
+    } else if (item.str) {
+      rightEdge = itemRight;
     }
     output += item.str;
     if (item.hasEOL && !output.endsWith("\n")) output += "\n";
-    if (item.str) previous = item;
+    if (item.str && (previousY === null || !combiningMark)) previousY = y;
   }
   return output.replace(/[ \t]+\n/g, "\n").trim();
 }

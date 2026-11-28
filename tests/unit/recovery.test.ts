@@ -24,6 +24,23 @@ test("repairs known Thai presentation marks with Thai context", () => {
     unknown: 0,
   });
 });
+test("recomposes decomposed Thai Sara Am and reorders tone marks emitted before vowels", () => {
+  assert.deepEqual(repairThai("ท\uf711า น\uf711\uf706า ป\uf706\uf711า"), {
+    text: "ทำ น้ำ ป้ำ",
+    repaired: 5,
+    unknown: 0,
+  });
+  assert.deepEqual(repairThai("น\u0e4d\u0e49\u0e32 อ\u0e4d"), {
+    text: "น้ำ อ\u0e4d",
+    repaired: 0,
+    unknown: 0,
+  });
+  assert.deepEqual(repairThai("ก\uf70a\uf701ง สิทธ\uf70e\uf701"), {
+    text: "กิ่ง สิทธิ์",
+    repaired: 4,
+    unknown: 0,
+  });
+});
 test("does not reinterpret symbols without Thai context or invent unknown glyphs", () => {
   assert.equal(repairThai("icon \uf70a").repaired, 0);
   assert.equal(repairThai("ไทย\ue123\ufffd").unknown, 2);
@@ -47,6 +64,28 @@ test("preserves combining mark extraction order and explicit line breaks", () =>
       item("น้ำ", 0, 0),
     ]),
     "กิ่ง\nน้ำ",
+  );
+  assert.equal(
+    joinText([
+      item("น", 0, 20, 6),
+      item("\uf711", 2, 23, 0),
+      item("\uf706", 2, 24, 0),
+      item("า", 6.5, 20, 5),
+      item("ใส", 15, 20, 10),
+    ]),
+    "น\uf711\uf706า ใส",
+  );
+});
+test("handles rotated text transforms without inserting spurious line breaks", () => {
+  const rotated = (str: string, x: number, y: number, width = 6) => ({
+    str,
+    transform: [0, 12, -12, 0, x, y],
+    width,
+    height: 0,
+  });
+  assert.equal(
+    joinText([rotated("ภา", 0, 20, 10), rotated("ษา", 11, 22, 10)]),
+    "ภาษา",
   );
 });
 test("undo, redo and new edits retain recoverable states", () => {

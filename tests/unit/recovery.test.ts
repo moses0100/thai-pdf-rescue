@@ -10,6 +10,9 @@ import {
   exportText,
   safeFilename,
   compactThaiSpaces,
+  progressLabel,
+  pendingScanIndexes,
+  ocrCompletionNotice,
 } from "../../src/lib/recovery";
 test("optional Thai OCR cleanup preserves English, numbers and line boundaries", () => {
   assert.equal(
@@ -117,4 +120,37 @@ test("download names remove empty/trailing stems and do not split emoji when tru
   const name = "a".repeat(99) + "😀" + "tail.pdf";
   assert.equal(safeFilename(name), "a".repeat(99) + "😀");
   assert.equal(safeFilename('a<b>:c?.pdf'), "a_b__c_");
+});
+test("pendingScanIndexes skips pages already converted by OCR", () => {
+  const first = analyzePage("", 1);
+  const second = { ...analyzePage("", 2), source: "ocr" as const };
+  const third = analyzePage("ภาษาไทย", 3);
+  const fourth = analyzePage("กิ\uf70aงไทย", 4);
+  const fifth = analyzePage("", 5);
+  assert.deepEqual(
+    pendingScanIndexes([first, second, third, fourth, fifth]),
+    [0, 4],
+  );
+  assert.equal(progressLabel(first.kind, first.source), "อาจต้อง OCR");
+  assert.equal(progressLabel(second.kind, second.source), "OCR แล้ว");
+  assert.equal(progressLabel(fourth.kind, fourth.source), "แก้ Thai PUA ได้");
+  assert.equal(progressLabel("uncertain"), "ควรตรวจเพิ่มเติม");
+});
+test("ocrCompletionNotice preserves empty-page warnings instead of overwriting them", () => {
+  assert.equal(
+    ocrCompletionNotice(0, [2]),
+    "หน้า 2: OCR ไม่พบข้อความ เก็บข้อความเดิมไว้",
+  );
+  assert.equal(
+    ocrCompletionNotice(0, [2, 4]),
+    "หน้า 2, 4: OCR ไม่พบข้อความ เก็บข้อความเดิมไว้",
+  );
+  assert.equal(
+    ocrCompletionNotice(2, [3]),
+    "OCR เสร็จแล้ว 2 หน้า (หน้า 3 ไม่พบข้อความ เก็บข้อความเดิมไว้) ตรวจผลกับภาพต้นฉบับ และแก้ข้อความได้ด้านขวา",
+  );
+  assert.equal(
+    ocrCompletionNotice(1, []),
+    "OCR เสร็จแล้ว ตรวจผลกับภาพต้นฉบับ และแก้ข้อความได้ด้านขวา",
+  );
 });

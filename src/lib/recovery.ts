@@ -201,13 +201,43 @@ export function exportText(pages: RescuePage[], withHeaders = true): string {
     )
     .join("\n\n");
 }
-export function progressLabel(kind: PageKind): string {
+export function progressLabel(
+  kind: PageKind,
+  source: RescuePage["source"] = "text",
+): string {
+  if (source === "ocr") return "OCR แล้ว";
   return {
     text: "มีข้อความ",
     repairable: "แก้ Thai PUA ได้",
     scan: "อาจต้อง OCR",
     uncertain: "ควรตรวจเพิ่มเติม",
   }[kind];
+}
+
+export function pendingScanIndexes(
+  pages: readonly Pick<RescuePage, "kind" | "source">[],
+): number[] {
+  return pages
+    .map((page, index) =>
+      page.kind === "scan" && page.source !== "ocr" ? index : -1,
+    )
+    .filter((index) => index >= 0);
+}
+
+export function ocrCompletionNotice(
+  updatedCount: number,
+  emptyPages: readonly number[],
+): string {
+  if (!updatedCount) {
+    if (!emptyPages.length) {
+      return "OCR เสร็จแล้ว ตรวจผลกับภาพต้นฉบับ และแก้ข้อความได้ด้านขวา";
+    }
+    return `หน้า ${emptyPages.join(", ")}: OCR ไม่พบข้อความ เก็บข้อความเดิมไว้`;
+  }
+  if (emptyPages.length) {
+    return `OCR เสร็จแล้ว ${updatedCount} หน้า (หน้า ${emptyPages.join(", ")} ไม่พบข้อความ เก็บข้อความเดิมไว้) ตรวจผลกับภาพต้นฉบับ และแก้ข้อความได้ด้านขวา`;
+  }
+  return "OCR เสร็จแล้ว ตรวจผลกับภาพต้นฉบับ และแก้ข้อความได้ด้านขวา";
 }
 
 export type History = { past: string[]; present: string; future: string[] };

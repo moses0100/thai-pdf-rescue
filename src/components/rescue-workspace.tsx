@@ -26,6 +26,8 @@ import {
   exportText,
   safeFilename,
   progressLabel,
+  pendingScanIndexes,
+  ocrCompletionNotice,
   MAX_OCR_PAGES,
   compactThaiSpaces,
   type History,
@@ -140,6 +142,7 @@ export default function RescueWorkspace() {
 
   async function openFile(file: File, secret?: string, restore?: Session) {
     const id = ++generation.current;
+    pendingRestore.current = restore;
     setError("");
     setNotice("");
     setBusy("กำลังเปิด PDF…");
@@ -238,9 +241,7 @@ export default function RescueWorkspace() {
 
   async function ocr(all = false) {
     if (!pdf.current) return;
-    const targets = all
-      ? pages.map((p, i) => (p.kind === "scan" ? i : -1)).filter((i) => i >= 0)
-      : [selected];
+    const targets = all ? pendingScanIndexes(pages) : [selected];
     if (!targets.length) {
       setNotice("ไม่มีหน้าที่ต้อง OCR อัตโนมัติ เลือกหน้าแล้วสั่ง OCR ได้เอง");
       return;
@@ -251,9 +252,12 @@ export default function RescueWorkspace() {
     }
     const id = ++generation.current;
     setError("");
+    setNotice("");
     setBusy("เตรียม OCR ภาษาไทย + อังกฤษ…");
     let activeWorker: Worker | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let updatedCount = 0;
+    const emptyPages: number[] = [];
     try {
       const { createWorker } = await import("tesseract.js");
       const timeout = new Promise<never>((_, reject) => {
@@ -292,11 +296,10 @@ export default function RescueWorkspace() {
             const { data } = await activeWorker.recognize(canvas);
             if (id !== generation.current) break;
             if (!data.text.trim()) {
-              setNotice(
-                `หน้า ${index + 1}: OCR ไม่พบข้อความ เก็บข้อความเดิมไว้`,
-              );
+              emptyPages.push(index + 1);
               continue;
             }
+            updatedCount++;
             const nextHistory = edit(
               histories.current[index],
               data.text.trim(),
@@ -327,8 +330,8 @@ export default function RescueWorkspace() {
         })(),
         timeout,
       ]);
-      if (id === generation.current)
-        setNotice("OCR เสร็จแล้ว ตรวจผลกับภาพต้นฉบับ และแก้ข้อความได้ด้านขวา");
+      if (id === generation.current && (updatedCount || emptyPages.length))
+        setNotice(ocrCompletionNotice(updatedCount, emptyPages));
     } catch (e) {
       if (id === generation.current)
         setError(e instanceof Error ? e.message : "OCR ไม่สำเร็จ กรุณาลองใหม่");
@@ -367,7 +370,7 @@ export default function RescueWorkspace() {
   }
 
   const repaired = pages.reduce((total, p) => total + p.repaired, 0);
-  const scans = pages.filter((p) => p.kind === "scan").length;
+  const scans = pendingScanIndexes(pages).length;
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -565,7 +568,7 @@ export default function RescueWorkspace() {
                   >
                     {pages.map((p, i) => (
                       <option key={p.number} value={i}>
-                        {p.number} · {progressLabel(p.kind)}
+                        {p.number} · {progressLabel(p.kind, p.source)}
                       </option>
                     ))}
                   </select>{" "}
@@ -605,8 +608,10 @@ export default function RescueWorkspace() {
                   <strong>
                     02 <span>ข้อความที่นำไปใช้ได้</span>
                   </strong>
-                  <span className={`status ${current?.kind}`}>
-                    {current && progressLabel(current.kind)}
+                  <span
+                    className={`status ${current?.source === "ocr" ? "ocr" : current?.kind}`}
+                  >
+                    {current && progressLabel(current.kind, current.source)}
                   </span>
                 </div>
                 <div className="editor-tools">

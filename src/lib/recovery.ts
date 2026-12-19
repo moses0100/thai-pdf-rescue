@@ -80,6 +80,8 @@ export function repairThai(raw: string) {
           (_match, after?: string, before?: string) =>
             `${after ?? before ?? ""}\u0e33`,
         )
+        // Canonicalize tone marks emitted after Sara Am into logical Thai order.
+        .replace(/\u0e33([\u0e48-\u0e4b])/gu, "$1\u0e33")
     : mapped;
   const text = normalized.normalize("NFC");
   const unknown = (text.match(/[\ue000-\uf8ff\ufffd]/gu) ?? []).length;
@@ -106,7 +108,8 @@ export function joinText(items: TextItem[]): string {
         Math.hypot(item.transform[2] ?? 0, item.transform[3] ?? 0),
         item.height,
       );
-      if (Math.abs(y - previousY) > size * 0.6) {
+      const lineBreakThreshold = combiningMark ? size * 1.25 : size * 0.6;
+      if (Math.abs(y - previousY) > lineBreakThreshold) {
         output += "\n";
         rightEdge = itemRight;
       } else {

@@ -43,6 +43,11 @@ test("recomposes decomposed Thai Sara Am and reorders tone marks emitted before 
     repaired: 4,
     unknown: 0,
   });
+  assert.deepEqual(repairThai("น\u0e33\uf706 น\u0e4d\u0e32\u0e49 ก\u0e33\u0e48"), {
+    text: "น้ำ น้ำ ก่ำ",
+    repaired: 1,
+    unknown: 0,
+  });
 });
 test("does not reinterpret symbols without Thai context or invent unknown glyphs", () => {
   assert.equal(repairThai("icon \uf70a").repaired, 0);
@@ -77,6 +82,16 @@ test("preserves combining mark extraction order and explicit line breaks", () =>
       item("ใส", 15, 20, 10),
     ]),
     "น\uf711\uf706า ใส",
+  );
+  assert.equal(
+    joinText([
+      item("น", 0, 20, 6),
+      item("\uf711", 2, 27, 0),
+      item("\uf706", 2, 29, 0),
+      item("า", 6.5, 20, 5),
+      item("ใหม่", 0, 0, 10),
+    ]),
+    "น\uf711\uf706า\nใหม่",
   );
 });
 test("handles rotated text transforms without inserting spurious line breaks", () => {
